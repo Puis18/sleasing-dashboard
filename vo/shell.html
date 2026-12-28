@@ -2736,13 +2736,15 @@ document.getElementById('resetBtn').addEventListener('click',()=>{
    • ใช้ getFiltered() → เคารพทุกตัวกรอง (scope/ปี/เดือน/ทีม/Dealer/Showroom)
    • โหลด SheetJS จาก CDN ตอนกดปุ่มเท่านั้น (ไม่เพิ่มน้ำหนักหน้า)
    • ถ้าโหลดไม่ได้ (ออฟไลน์) → fallback เป็น CSV (UTF-8 BOM เปิดใน Excel ได้)
-   • ไม่ส่งออกเบอร์โทรลูกค้า (ข้อมูลส่วนบุคคล — ไฟล์นี้ส่งให้ร้านค้า)
+   • เบอร์โทรลูกค้า (คุณปุ้ยสั่ง 28/12/2026): มีเฉพาะเมื่อเปิดในออฟฟิศตามสิทธิ์ (หน้าสาธารณะไม่มีข้อมูลนี้ คอลัมน์จะไม่ขึ้น)
+     ไฟล์ที่มีเบอร์ชื่อลงท้าย _มีเบอร์ลูกค้า และมีคำเตือนในแผ่นเงื่อนไข — ห้ามส่งต่อให้ร้านค้า
    ═══════════════════════════════════════════════════════════════ */
 const XLS_COLS = [
   ['วันที่สัญญา',        r=>r._date||'',                                    12],
   ['เลขที่สัญญา',        r=>r.contract_no||_xCon(r),                        18],
   ['เลขที่ใบสมัคร',      r=>r.application_no||_xApp(r),                     18],
   ['ชื่อลูกค้า',          r=>r.customer_name||'',                            26],
+  ['เบอร์โทรลูกค้า',      r=>r.customer_phone||'',                           14],
   ['Dealer',            r=>String(r.dealer_name_en||'').replace(/\s*\((No )?VAT\)$/,''), 28],
   ['VAT',               r=>/\(VAT\)$/.test(r.dealer_name_en||'')?'VAT':(/\(No VAT\)$/.test(r.dealer_name_en||'')?'No VAT':''), 8],
   ['Showroom',          r=>r.showroom_name_en||'',                         28],
@@ -2793,7 +2795,11 @@ let _XM=null; function _xRow(r){const e=_XM&&r&&r._k?_XM[r._k]:null; return Arra
   if(!state.dealer && !state.showroom && rows.length>20000){
     if(!confirm(`ยังไม่ได้เลือก Dealer — จะส่งออกทั้งหมด ${rows.length.toLocaleString()} สัญญา\nต้องการดำเนินการต่อหรือไม่?`)) return;
   }
-  let _m=null, _ix=false; try{ _m=await _imeiGate(); }catch(e){ alert('รหัสไม่ถูกต้อง หรือยกเลิก — ไม่ส่งออกไฟล์'); return; } if(_m){ _XM=_m; const _ik=r=>{const e=_xRow(r); return e?e[1]:_m[String(r.contract_no||'').trim()];}; XLS_COLS.push(['IMEI',r=>_imeiSplit(_ik(r)).imei,20],['S/N',r=>_imeiSplit(_ik(r)).sn,22]); _ix=true; } else if(rows.some(r=>r.imei)){ XLS_COLS.push(['IMEI',r=>_imeiSplit(r.imei).imei,20],['S/N',r=>_imeiSplit(r.imei).sn,22]); _ix=true; } let _nmCol=null; if(!rows.some(r=>r.customer_name)){ const _ni=XLS_COLS.findIndex(c=>c[0]==='ชื่อลูกค้า'); if(_ni>=0) _nmCol=[_ni,XLS_COLS.splice(_ni,1)[0]]; } const btns=[...document.querySelectorAll('.xls-export-btn')];
+  let _m=null, _ix=false; try{ _m=await _imeiGate(); }catch(e){ alert('รหัสไม่ถูกต้อง หรือยกเลิก — ไม่ส่งออกไฟล์'); return; } if(_m){ _XM=_m; const _ik=r=>{const e=_xRow(r); return e?e[1]:_m[String(r.contract_no||'').trim()];}; XLS_COLS.push(['IMEI',r=>_imeiSplit(_ik(r)).imei,20],['S/N',r=>_imeiSplit(_ik(r)).sn,22]); _ix=true; } else if(rows.some(r=>r.imei)){ XLS_COLS.push(['IMEI',r=>_imeiSplit(r.imei).imei,20],['S/N',r=>_imeiSplit(r.imei).sn,22]); _ix=true; } let _nmCol=null; if(!rows.some(r=>r.customer_name)){ const _ni=XLS_COLS.findIndex(c=>c[0]==='ชื่อลูกค้า'); if(_ni>=0) _nmCol=[_ni,XLS_COLS.splice(_ni,1)[0]]; }
+  // ไม่มีเบอร์เลยสักแถว (เช่น หน้าสาธารณะ) → ไม่ใส่คอลัมน์เบอร์
+  const _hasPh=rows.some(r=>r.customer_phone); let _phCol=null;
+  if(!_hasPh){ const _pi=XLS_COLS.findIndex(c=>c[0]==='เบอร์โทรลูกค้า'); if(_pi>=0) _phCol=[_pi,XLS_COLS.splice(_pi,1)[0]]; }
+  const btns=[...document.querySelectorAll('.xls-export-btn')];
   btns.forEach(b=>{ b.disabled=true; b.dataset.t=b.innerHTML; b.innerHTML='⏳ กำลังสร้างไฟล์…'; });
   try{
     const sorted = rows.slice().sort((a,b)=>{
@@ -2813,7 +2819,7 @@ let _XM=null; function _xRow(r){const e=_XM&&r&&r._k?_XM[r._k]:null; return Arra
     const tot={'Dealer':'รวมทั้งหมด','จำนวนสัญญา':0,'ราคาสินค้ารวม':0,'เงินดาวน์รวม':0,'ยอดจัดรวม (Finance)':0,'ยอดสัญญารวม':0,'ประกันรวม':0};
     summary.forEach(s=>{ for(const k in tot){ if(k!=='Dealer') tot[k]+=s[k]; } });
     summary.push(tot);
-    const fname=_xlsFileLabel();
+    const fname=_xlsFileLabel()+(_hasPh?'_มีเบอร์ลูกค้า':'');
     let XLSX=null; try{ XLSX=await _loadXLSX(); }catch(e){ console.warn('SheetJS load failed → CSV fallback', e); }
     if(XLSX){
       const wb=XLSX.utils.book_new();
@@ -2845,6 +2851,7 @@ let _XM=null; function _xRow(r){const e=_XM&&r&&r._k?_XM[r._k]:null; return Arra
         ['จำนวนสัญญา', rows.length],
         ['หมายเหตุ','ยอดในไฟล์นี้อ้างอิงข้อมูล ณ วันที่สร้างแดชบอร์ด — ใช้เพื่อกระทบยอด/ตรวจสอบเบื้องต้น'],
       ];
+      if(_hasPh) meta.push(['เบอร์โทรลูกค้า',`มีเบอร์ ${rows.filter(r=>r.customer_phone).length.toLocaleString()} จาก ${rows.length.toLocaleString()} สัญญา (สัญญาใหม่กว่าไฟล์เบอร์ล่าสุดจะเว้นว่าง) — ใช้ภายในเท่านั้น ห้ามส่งต่อให้ร้านค้า`]);
       const ws3=XLSX.utils.aoa_to_sheet(meta); ws3['!cols']=[{wch:22},{wch:60}];
       XLSX.utils.book_append_sheet(wb,ws3,'เงื่อนไข');
       XLSX.writeFile(wb, fname+'.xlsx');
@@ -2855,7 +2862,7 @@ let _XM=null; function _xRow(r){const e=_XM&&r&&r._k?_XM[r._k]:null; return Arra
   } catch(e){
     console.error(e); alert('ส่งออกไม่สำเร็จ: '+(e&&e.message||e));
   } finally {
-    if(_ix) XLS_COLS.splice(-2,2); if(_nmCol) XLS_COLS.splice(_nmCol[0],0,_nmCol[1]); _XM=null; btns.forEach(b=>{ b.disabled=false; if(b.dataset.t) b.innerHTML=b.dataset.t; });
+    if(_ix) XLS_COLS.splice(-2,2); if(_phCol) XLS_COLS.splice(_phCol[0],0,_phCol[1]); if(_nmCol) XLS_COLS.splice(_nmCol[0],0,_nmCol[1]); _XM=null; btns.forEach(b=>{ b.disabled=false; if(b.dataset.t) b.innerHTML=b.dataset.t; });
     _updateExportHint();
   }
 }
@@ -3669,8 +3676,6 @@ function _renderDrillRows(rows){
       <div class="drow-prod">📱 ${_esc(product)}</div>
       <div class="drow-fin">💰 ${fmtB(r.finance_amt||0)}${(r.protected_amt||0)>0?' · 🛡️ Premium '+fmtB(r.protected_amt):''}</div>
       <div class="drow-extra">
-        ${r.customer_phone
-          ?`<span>☎️ <a href="tel:${_esc(r.customer_phone)}" style="color:inherit;text-decoration:none;border-bottom:1px dashed currentColor">${_esc(r.customer_phone)}</a></span>`:''}
         ${dealer?`<span>🏪 ${_esc(dealer+showroom)}</span>`:''}
         ${r.marketing_fullname && r.marketing_fullname!=='—'
           ?`<span>👤 ${_esc(r.marketing_fullname)}${_mkNick(r.marketing_fullname)?' ('+_esc(_mkNick(r.marketing_fullname))+')':''}${r.team_short?' ('+_esc(r.team_short)+')':''}</span>`:''}
@@ -3717,7 +3722,6 @@ document.addEventListener('input', e=>{
   if(!q){ _renderDrillRows(_drillCache); return; }
   const filtered = _drillCache.filter(r =>
     (r.customer_name||'').toLowerCase().includes(q) ||
-    (r.customer_phone||'').toLowerCase().includes(q) ||
     (r.application_no||'').toLowerCase().includes(q) ||
     (r.contract_no||'').toLowerCase().includes(q) ||
     (r.model_name||'').toLowerCase().includes(q) ||
